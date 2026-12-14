@@ -1,0 +1,201 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central Barcode Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f2f4f7;
+      padding: 15px;
+      text-align: center;
+    }
+    .card {
+      background: white;
+      max-width: 450px;
+      margin: auto;
+      padding: 20px;
+      border-radius: 14px;
+    }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 14px;
+      margin: 8px 0;
+      font-size: 17px;
+      border-radius: 8px;
+    }
+    input { border: 1px solid #ccc; }
+    button {
+      border: 0;
+      color: white;
+      background: #1769aa;
+    }
+    #stop { background: #b42318; }
+    #status {
+      background: #edf5ff;
+      padding: 12px;
+      overflow-wrap: anywhere;
+    }
+    #reader { margin-top: 15px; }
+    .count { font-size: 32px; font-weight: bold; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h2>Central Barcode Scanner</h2>
+
+  <input id="name" placeholder="Enter your name">
+
+  <div id="reader"></div>
+
+  <button onclick="startScanner()">START SCANNING</button>
+  <button id="stop" onclick="stopScanner()">STOP SCANNING</button>
+
+  <p id="status">Please enter your name.</p>
+
+  <p>Last barcode</p>
+  <div id="lastBarcode">-</div>
+
+  <p>Total scans on this phone</p>
+  <div class="count" id="total">0</div>
+</div>
+
+<script>
+  // REPLACE THIS WITH YOUR GOOGLE APPS SCRIPT WEB APP URL
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwaQRgA70QtIrjwdrUZS-yru2D_hlPwH8assYBAPfm0G7gMCILzeDvFiJSTnunSgZMvew/exec";
+
+  let scanner;
+  let running = false;
+  let saving = false;
+  let total = 0;
+  let lastCode = "";
+  let resetTimer;
+
+  const nameInput = document.getElementById("name");
+  nameInput.value = sessionStorage.getItem("scannerName") || "";
+
+  function show(message) {
+    document.getElementById("status").textContent = message;
+  }
+
+  function startScanner() {
+    const name = nameInput.value.trim();
+
+    if (!name) {
+      show("Please enter your name first.");
+      return;
+    }
+
+    if (SCRIPT_URL.includes("PASTE_YOUR")) {
+      show("Please add your Google Apps Script URL in the code.");
+      return;
+    }
+
+    if (running) return;
+
+    sessionStorage.setItem("scannerName", name);
+
+    scanner = new Html5Qrcode("reader");
+
+    scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 250, height: 150 },
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39
+        ]
+      },
+      onScan,
+      () => {}
+    ).then(() => {
+      running = true;
+      show("Camera started. Ready to scan.");
+    }).catch(error => {
+      show("Camera error: " + error);
+    });
+  }
+
+  function onScan(barcode) {
+    clearTimeout(resetTimer);
+
+    if (barcode === lastCode) {
+      resetTimer = setTimeout(() => {
+        lastCode = "";
+      }, 1200);
+      return;
+    }
+
+    lastCode = barcode;
+
+    resetTimer = setTimeout(() => {
+      lastCode = "";
+    }, 1200);
+
+    if (saving) return;
+
+    saving = true;
+    show("Saving " + barcode + "...");
+
+    const callbackName = "barcodeCallback";
+    const params = new URLSearchParams({
+      action: "scan",
+      barcode: barcode,
+      name: nameInput.value.trim(),
+      callback: callbackName
+    });
+
+    const script = document.createElement("script");
+    const timeout = setTimeout(() => {
+      finish(false, "Connection timed out. Please check your internet.");
+    }, 15000);
+
+    function finish(success, message) {
+      clearTimeout(timeout);
+      saving = false;
+      script.remove();
+      show(message);
+    }
+
+    window[callbackName] = function(result) {
+      if (!result || !result.success) {
+        finish(false, "ERROR: " + (result?.message || "Scan failed."));
+        return;
+      }
+
+      total++;
+      document.getElementById("lastBarcode").textContent = result.barcode;
+      document.getElementById("total").textContent = total;
+
+      finish(true, "Saved! Total quantity: " + result.quantity);
+      delete window[callbackName];
+    };
+
+    script.onerror = function() {
+      finish(false, "Connection error. Please check the web app URL.");
+      delete window[callbackName];
+    };
+
+    script.src = SCRIPT_URL + "?" + params.toString();
+    document.body.appendChild(script);
+  }
+
+  function stopScanner() {
+    if (scanner && running) {
+      scanner.stop().then(() => {
+        running = false;
+        show("Scanner stopped.");
+      }).catch(error => show("Stop error: " + error));
+    }
+  }
+</script>
+</body>
+</html>
