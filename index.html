@@ -115,9 +115,11 @@ function startScanner() {
 
   scanner.start(
     { facingMode: "environment" },
-   {
-  fps: 15
-   },
+  {
+    fps: 15,
+    qrbox: { width: 320, height: 120 },
+    aspectRatio: 1.777
+  },
     onScan,
     () => {}
   ).then(() => {
